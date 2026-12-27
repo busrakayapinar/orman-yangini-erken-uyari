@@ -1,0 +1,28 @@
+# Antigravity IDE Rules — Wildfire Early Warning & Risk Mapping System
+
+## 1. Execution & Token Discipline
+- Execute **STRICTLY ONE PHASE** per conversation turn. Never generate the entire repository in one shot.
+- Before writing code in any phase, announce the target Git branch (`feat/faz-01-...` through `feat/faz-10-...`) and list the exact files to be created or modified.
+- Read existing files before editing; modify only impacted modules instead of rewriting unrelated files.
+- End every phase with:
+  1. Created/updated files summary
+  2. Exact verification commands (`pytest`, `uvicorn`, `npm run build`)
+  3. A confirmation prompt asking permission to proceed to the next phase.
+
+## 2. Architectural Boundaries
+- `backend/app/api/v1/endpoints/`: Thin HTTP controllers only. No heavy math, ML inference, or file parsing inside route functions.
+- `backend/app/services/`: Pure, testable business logic, GIS math, risk scoring, team optimization, vision verification, and XAI attribution.
+- `backend/app/schemas/`: Strict Pydantic v2 request/response schemas with field constraints and clear Turkish/English descriptions.
+- `frontend/src/components/`: Reusable, responsive UI components with zero hardcoded backend URLs (use `import.meta.env.VITE_API_BASE_URL`).
+
+## 3. Security & Data Integrity
+- Never hardcode secrets, tokens, or credentials; read all configuration from `.env` via `backend/app/core/config.py`.
+- Enforce RBAC roles: `OGM_OPERATOR`, `NGO_VOLUNTEER`, `ADMIN`.
+- Validate all coordinates against Türkiye bounding box (`lat: 35.8..42.2`, `lon: 25.6..44.9`).
+- Validate uploaded report images: allowed MIME types (`image/jpeg`, `image/png`, `image/webp`), max size `5MB`, strip sensitive EXIF metadata before storage/inference.
+- Record audit logs for dispatch recommendations, operator approvals, and report verification overrides.
+
+## 4. Performance & Mobile UX
+- Use NumPy vectorized operations and TTL caching for grid/region risk and spread calculations.
+- Lazy-load CNN/YOLO and SHAP dependencies; always provide a fast deterministic fallback mode (`lightweight`) so tests and low-resource environments run without GPU bottlenecks.
+- All frontend views must render cleanly at `375px` mobile width without horizontal overflow and provide one-hand accessible action controls.

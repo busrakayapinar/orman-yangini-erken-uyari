@@ -1,0 +1,19 @@
+{
+  "name": "OGM & STK Orman Yangını Erken Uyarı Sistemi",
+  "short_name": "Orman Erken Uyarı",
+  "description": "Saha ihbarı, yapay zeka risk/yayılım analizi ve ekip konuşlanma koordinasyon platformu.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#020617",
+  "theme_color": "#020617",
+  "lang": "tr",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

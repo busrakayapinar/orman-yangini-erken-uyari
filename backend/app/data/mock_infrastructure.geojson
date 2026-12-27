@@ -1,0 +1,177 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [28.285, 36.865]
+      },
+      "properties": {
+        "id": "WS-MUGLA-01",
+        "feature_type": "water_source",
+        "name": "Marmaris Icmeler Yangin Havuzu",
+        "water_type": "yangin_havuzu",
+        "capacity_m3": 450,
+        "province": "Mugla",
+        "status": "active"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [28.340, 36.915]
+      },
+      "properties": {
+        "id": "WS-MUGLA-02",
+        "feature_type": "water_source",
+        "name": "Cetibeli Orman Goleti",
+        "water_type": "golet",
+        "capacity_m3": 12000,
+        "province": "Mugla",
+        "status": "active"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [31.445, 36.835]
+      },
+      "properties": {
+        "id": "WS-ANTALYA-01",
+        "feature_type": "water_source",
+        "name": "Manavgat Sorgun Hidrant Hatti",
+        "water_type": "hidrant",
+        "capacity_m3": 180,
+        "province": "Antalya",
+        "status": "active"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [31.490, 36.885]
+      },
+      "properties": {
+        "id": "WS-ANTALYA-02",
+        "feature_type": "water_source",
+        "name": "Oymapinar Yangin Ikmal Goleti",
+        "water_type": "golet",
+        "capacity_m3": 18500,
+        "province": "Antalya",
+        "status": "active"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [26.380, 38.305]
+      },
+      "properties": {
+        "id": "WS-IZMIR-01",
+        "feature_type": "water_source",
+        "name": "Cesme Alacati Yangin Havuzu",
+        "water_type": "yangin_havuzu",
+        "capacity_m3": 320,
+        "province": "Izmir",
+        "status": "active"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [26.445, 40.115]
+      },
+      "properties": {
+        "id": "WS-CANAKKALE-01",
+        "feature_type": "water_source",
+        "name": "Dardanos Orman Hidranti",
+        "water_type": "hidrant",
+        "capacity_m3": 150,
+        "province": "Canakkale",
+        "status": "active"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [28.250, 36.845],
+          [28.295, 36.875],
+          [28.345, 36.910]
+        ]
+      },
+      "properties": {
+        "id": "FR-MUGLA-01",
+        "feature_type": "forest_road",
+        "name": "Marmaris-Cetibeli A Tipi Orman Yolu",
+        "road_class": "A_tipi",
+        "surface": "stabilize",
+        "province": "Mugla"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [31.410, 36.810],
+          [31.455, 36.845],
+          [31.505, 36.885]
+        ]
+      },
+      "properties": {
+        "id": "FR-ANTALYA-01",
+        "feature_type": "forest_road",
+        "name": "Manavgat Toros Yangin Emniyet Yolu",
+        "road_class": "A_tipi",
+        "surface": "stabilize",
+        "province": "Antalya"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [26.345, 38.285],
+          [26.390, 38.310],
+          [26.430, 38.330]
+        ]
+      },
+      "properties": {
+        "id": "FR-IZMIR-01",
+        "feature_type": "forest_road",
+        "name": "Cesme Makilik B Tipi Orman Yolu",
+        "road_class": "B_tipi",
+        "surface": "toprak",
+        "province": "Izmir"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [26.410, 40.095],
+          [26.455, 40.120],
+          [26.495, 40.145]
+        ]
+      },
+      "properties": {
+        "id": "FR-CANAKKALE-01",
+        "feature_type": "forest_road",
+        "name": "Dardanos-Guzelyali Orman Baglanti Yolu",
+        "road_class": "A_tipi",
+        "surface": "stabilize",
+        "province": "Canakkale"
+      }
+    }
+  ]
+}
