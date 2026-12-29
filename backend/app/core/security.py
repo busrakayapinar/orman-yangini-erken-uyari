@@ -96,7 +96,10 @@ def get_current_user(
     x_user_org: Optional[str] = Header(default=None, alias="X-User-Org"),
     settings: Settings = Depends(get_settings),
 ) -> AuthenticatedUser:
-    """Bearer JWT veya API rol basligi uzerinden aktif kullaniciyi cozumler."""
+    """Bearer JWT uzerinden aktif kullaniciyi cozumler.
+
+    X-User-Role basligi dogrulanmamis bir beyandir; yalnizca gelistirme ortaminda kabul edilir.
+    """
     if authorization:
         scheme, _, token = authorization.partition(" ")
         if scheme.lower() != "bearer" or not token.strip():
@@ -112,7 +115,7 @@ def get_current_user(
             auth_method="bearer",
         )
 
-    if x_user_role:
+    if x_user_role and settings.APP_ENV.strip().lower() == "development":
         try:
             role = UserRole(x_user_role.strip().upper())
         except ValueError as exc:
@@ -130,7 +133,7 @@ def get_current_user(
 
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Kimlik dogrulama gerekli (Bearer token veya X-User-Role).",
+        detail="Kimlik dogrulama gerekli (Bearer token).",
     )
 
 

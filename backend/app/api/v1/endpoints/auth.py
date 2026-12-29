@@ -64,6 +64,13 @@ class RegisterRequest(BaseModel):
     role: UserRole = Field(default=UserRole.NGO_VOLUNTEER, description="Kullanici rolu")
     organization: Optional[str] = Field(default=None, max_length=64, description="Kurum veya STK adi")
 
+    @field_validator("role")
+    @classmethod
+    def validate_role(cls, value: UserRole) -> UserRole:
+        if value == UserRole.ADMIN:
+            raise ValueError("ADMIN rolu ile kayit olunamaz.")
+        return value
+
     @field_validator("tc_no")
     @classmethod
     def validate_tc_no(cls, value: str) -> str:

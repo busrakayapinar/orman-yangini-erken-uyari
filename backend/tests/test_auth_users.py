@@ -10,6 +10,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.api.v1.endpoints.auth import clear_users_store  # noqa: E402
+from app.core.config import Settings, get_settings  # noqa: E402
 from app.main import app  # noqa: E402
 
 client = TestClient(app)
@@ -116,3 +117,29 @@ def test_forgot_and_reset_password_flow() -> None:
         json={"identifier": "23456789012", "password": "yeniSifre456"},
     )
     assert new_login.status_code == 200
+
+
+def test_register_rejects_admin_role() -> None:
+    resp = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Sahte Yonetici",
+            "tc_no": "34567890123",
+            "phone": "05551112233",
+            "email": "sahte@example.com",
+            "password": "gucluSifre123",
+            "role": "ADMIN",
+        },
+    )
+    assert resp.status_code == 422
+
+
+def test_role_header_is_ignored_outside_development() -> None:
+    headers = {"X-User-Role": "ADMIN"}
+    try:
+        for env in ("production", "staging"):
+            app.dependency_overrides[get_settings] = lambda env=env: Settings(APP_ENV=env)
+            assert client.get("/api/v1/auth/audit", headers=headers).status_code == 401
+            assert client.get("/api/v1/reports", headers=headers).status_code == 401
+    finally:
+        app.dependency_overrides.clear()
