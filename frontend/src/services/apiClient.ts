@@ -113,6 +113,7 @@ export const apiClient = {
     email: string;
     password: string;
     role: "OGM_OPERATOR" | "NGO_VOLUNTEER";
+    invite_code?: string;
   }): Promise<{
     access_token: string;
     user_id: string;

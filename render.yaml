@@ -12,5 +12,7 @@ services:
         value: "false"
       - key: SECRET_KEY
         generateValue: true
+      - key: OPERATOR_INVITE_CODE
+        generateValue: true
       - key: ALLOWED_ORIGINS
         value: "*"

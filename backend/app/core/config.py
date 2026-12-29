@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     # Security & RBAC
     SECRET_KEY: str = Field(default="dev-only-change-in-production-secret-key")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    # Bos ise OGM_OPERATOR kaydi tamamen kapalidir
+    OPERATOR_INVITE_CODE: str = ""
     ALLOWED_ORIGINS: str = "http://localhost:5173,http://localhost:3000"
     RATE_LIMIT_PER_MINUTE: int = 60
 

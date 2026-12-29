@@ -42,6 +42,14 @@ def _verify_password(password: str, stored_hash: str) -> bool:
     return hmac.compare_digest(actual, f"{salt_hex}${expected_hex}")
 
 
+def _is_valid_invite_code(provided: Optional[str], expected: str) -> bool:
+    """Davet kodunu sabit sureli karsilastirir; kod tanimli degilse her zaman reddeder."""
+    expected = expected.strip()
+    if not expected or not provided:
+        return False
+    return hmac.compare_digest(provided.strip().encode("utf-8"), expected.encode("utf-8"))
+
+
 # In-memory kullanici ve sifre sifirlama deposu
 _USERS_BY_ID: Dict[str, dict] = {}
 _RESET_CODES: Dict[str, dict] = {}
@@ -63,6 +71,9 @@ class RegisterRequest(BaseModel):
     password: str = Field(..., min_length=6, max_length=128, description="En az 6 karakterli sifre")
     role: UserRole = Field(default=UserRole.NGO_VOLUNTEER, description="Kullanici rolu")
     organization: Optional[str] = Field(default=None, max_length=64, description="Kurum veya STK adi")
+    invite_code: Optional[str] = Field(
+        default=None, max_length=256, description="OGM_OPERATOR kaydi icin zorunlu davet kodu"
+    )
 
     @field_validator("role")
     @classmethod
@@ -157,7 +168,18 @@ def _find_user_by_identifier(identifier: str) -> Optional[dict]:
     status_code=status.HTTP_201_CREATED,
     summary="Ad soyad, TC, telefon no, e-posta ve sifre ile uye kaydi",
 )
-def register_user(payload: RegisterRequest) -> AuthUserResponse:
+def register_user(
+    payload: RegisterRequest,
+    settings: Settings = Depends(get_settings),
+) -> AuthUserResponse:
+    if payload.role == UserRole.OGM_OPERATOR and not _is_valid_invite_code(
+        payload.invite_code, settings.OPERATOR_INVITE_CODE
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="OGM operatoru kaydi icin gecerli bir davet kodu gerekli.",
+        )
+
     for existing in _USERS_BY_ID.values():
         if existing["tc_no"] == payload.tc_no:
             raise HTTPException(

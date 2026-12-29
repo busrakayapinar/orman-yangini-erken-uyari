@@ -20,7 +20,8 @@ def setup_function() -> None:
     clear_users_store()
 
 
-def test_register_and_login_with_tc_or_phone() -> None:
+def test_register_and_login_with_tc_or_phone(monkeypatch) -> None:
+    monkeypatch.setattr(get_settings(), "OPERATOR_INVITE_CODE", "test-davet-kodu")
     reg_resp = client.post(
         "/api/v1/auth/register",
         json={
@@ -30,6 +31,7 @@ def test_register_and_login_with_tc_or_phone() -> None:
             "email": "ahmet@example.com",
             "password": "gucluSifre123",
             "role": "OGM_OPERATOR",
+            "invite_code": "test-davet-kodu",
         },
     )
     assert reg_resp.status_code == 201
@@ -143,3 +145,31 @@ def test_role_header_is_ignored_outside_development() -> None:
             assert client.get("/api/v1/reports", headers=headers).status_code == 401
     finally:
         app.dependency_overrides.clear()
+
+
+def test_operator_signup_requires_valid_invite_code(monkeypatch) -> None:
+    payload = {
+        "full_name": "Davetsiz Operator",
+        "tc_no": "45678901234",
+        "phone": "05561112233",
+        "email": "davetsiz@example.com",
+        "password": "gucluSifre123",
+        "role": "OGM_OPERATOR",
+    }
+
+    def register(**extra) -> int:
+        return client.post("/api/v1/auth/register", json={**payload, **extra}).status_code
+
+    # Kod tanimli degilse operator kaydi tamamen kapali
+    monkeypatch.setattr(get_settings(), "OPERATOR_INVITE_CODE", "")
+    assert register() == 403
+    assert register(invite_code="") == 403
+    assert register(invite_code="herhangi") == 403
+
+    monkeypatch.setattr(get_settings(), "OPERATOR_INVITE_CODE", "dogru-kod")
+    assert register() == 403
+    assert register(invite_code="yanlış-kod") == 403
+    # Gonullu kaydi kod istemez; reddedilen denemeler hesap olusturmamis olmali
+    assert register(role="NGO_VOLUNTEER") == 201
+    clear_users_store()
+    assert register(invite_code="dogru-kod") == 201

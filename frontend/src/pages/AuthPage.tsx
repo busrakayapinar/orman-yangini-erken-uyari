@@ -26,6 +26,7 @@ export function AuthPage({ onAuthenticated, onClose }: AuthPageProps) {
   const [email, setEmail] = useState("");
   const [regPassword, setRegPassword] = useState("");
   const [regRole, setRegRole] = useState<"NGO_VOLUNTEER" | "OGM_OPERATOR">("NGO_VOLUNTEER");
+  const [inviteCode, setInviteCode] = useState("");
 
   // Forgot password state
   const [forgotIdentifier, setForgotIdentifier] = useState("");
@@ -66,6 +67,7 @@ export function AuthPage({ onAuthenticated, onClose }: AuthPageProps) {
         email: email.trim(),
         password: regPassword,
         role: regRole,
+        ...(regRole === "OGM_OPERATOR" ? { invite_code: inviteCode.trim() } : {}),
       });
       setAuthToken(res.access_token);
       onAuthenticated({ fullName: res.full_name, role: res.role });
@@ -369,6 +371,30 @@ export function AuthPage({ onAuthenticated, onClose }: AuthPageProps) {
                 </select>
               </div>
             </div>
+
+            {regRole === "OGM_OPERATOR" && (
+              <div>
+                <label
+                  htmlFor="invite-code"
+                  className="block text-xs font-medium text-slate-300 mb-1"
+                >
+                  Operatör Davet Kodu
+                </label>
+                <div className="relative">
+                  <KeyRound className="h-4 w-4 text-slate-500 absolute left-3 top-2.5" />
+                  <input
+                    id="invite-code"
+                    type="password"
+                    autoComplete="off"
+                    required
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value)}
+                    placeholder="Yöneticiden aldığınız kod"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 pl-9 pr-3 py-2 text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
 
             <button
               type="submit"
