@@ -122,7 +122,10 @@ export const apiClient = {
     password: string;
     role: "OGM_OPERATOR" | "NGO_VOLUNTEER";
     invite_code?: string;
-  }): Promise<{ message: string; registration_id: string; dev_code?: string | null }> {
+  }): Promise<
+    | { access_token: string; full_name: string; role: string }
+    | { message: string; registration_id: string; dev_code?: string | null }
+  > {
     return requestJson("/auth/register", {
       method: "POST",
       body: JSON.stringify(payload),

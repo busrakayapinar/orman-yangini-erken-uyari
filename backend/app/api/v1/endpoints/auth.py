@@ -4,9 +4,9 @@ import hashlib
 import hmac
 import re
 import secrets
-from typing import List, Optional
+from typing import List, Optional, Union
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field, field_validator
 
 from app.core.audit import get_audit_events
@@ -166,12 +166,8 @@ def _exposes_dev_code(settings: Settings) -> bool:
     return settings.APP_ENV.strip().lower() == "development" and not mailer.is_configured(settings)
 
 
-def _ensure_mail_available(settings: Settings) -> None:
-    if not mailer.is_configured(settings) and not _exposes_dev_code(settings):
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="E-posta gonderimi su an kullanilamiyor. Lutfen daha sonra deneyin.",
-        )
+def _can_deliver_code(settings: Settings) -> bool:
+    return mailer.is_configured(settings) or _exposes_dev_code(settings)
 
 
 def _ensure_not_registered(tc_no: str, phone: str, email: str) -> None:
@@ -202,18 +198,31 @@ def _auth_response(user: dict) -> AuthUserResponse:
     )
 
 
+def _create_account(record: dict) -> AuthUserResponse:
+    try:
+        user = account_store.create_user(record)
+    except account_store.DuplicateAccountError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Bu bilgilerle kayitli bir hesap zaten var.",
+        ) from exc
+    return _auth_response(user)
+
+
 @router.post(
     "/register",
-    response_model=RegisterPendingResponse,
+    response_model=Union[AuthUserResponse, RegisterPendingResponse],
     status_code=status.HTTP_202_ACCEPTED,
-    summary="Uye kaydini baslat ve e-postaya dogrulama kodu gonder",
+    responses={201: {"model": AuthUserResponse, "description": "E-posta ayari yok: hesap kodsuz olustu"}},
+    summary="Uye kaydini baslat; e-posta ayarliysa dogrulama kodu gonder",
     dependencies=[Depends(rate_limit(max_requests=10))],
 )
 def register_user(
     payload: RegisterRequest,
+    response: Response,
     settings: Settings = Depends(get_settings),
-) -> RegisterPendingResponse:
-    """Hesap olusturmaz; bilgiler kod dogrulanana kadar beklemede tutulur."""
+) -> Union[AuthUserResponse, RegisterPendingResponse]:
+    """E-posta ayarliysa hesap kod dogrulaninca olusur; ayarli degilse kayit kodsuz tamamlanir."""
     if payload.role == UserRole.OGM_OPERATOR and not _is_valid_invite_code(
         payload.invite_code, settings.OPERATOR_INVITE_CODE
     ):
@@ -221,7 +230,6 @@ def register_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="OGM operatoru kaydi icin gecerli bir davet kodu gerekli.",
         )
-    _ensure_mail_available(settings)
     _ensure_not_registered(payload.tc_no, payload.phone, payload.email)
 
     pending = {
@@ -235,6 +243,10 @@ def register_user(
         "organization": payload.organization
         or ("OGM" if payload.role == UserRole.OGM_OPERATOR else "STK"),
     }
+    if not _can_deliver_code(settings):
+        response.status_code = status.HTTP_201_CREATED
+        return _create_account(pending)
+
     try:
         registration_id, code = account_store.issue_code(
             account_store.PURPOSE_REGISTER, payload.email, pending
@@ -281,14 +293,7 @@ def verify_registration(payload: RegisterVerifyRequest) -> AuthUserResponse:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Dogrulama kodu hatali veya suresi dolmus. Hesap olusturulmadi.",
         )
-    try:
-        user = account_store.create_user(pending)
-    except account_store.DuplicateAccountError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Bu bilgilerle kayitli bir hesap zaten var.",
-        ) from exc
-    return _auth_response(user)
+    return _create_account(pending)
 
 
 @router.post(
@@ -326,7 +331,11 @@ def forgot_password(
     settings: Settings = Depends(get_settings),
 ) -> ForgotPasswordResponse:
     """Hesap olsa da olmasa da ayni yaniti verir; boylece kimin kayitli oldugu ogrenilemez."""
-    _ensure_mail_available(settings)
+    if not _can_deliver_code(settings):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Sifre yenileme su an kullanilamiyor.",
+        )
     response = ForgotPasswordResponse(
         message=(
             "Bu bilgiye ait bir hesap varsa kayitli e-posta adresine 6 haneli kod gonderildi "

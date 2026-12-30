@@ -292,9 +292,19 @@ def test_production_mails_code_and_never_returns_it(monkeypatch) -> None:
         assert client.post("/api/v1/auth/register", json=NEW_USER).status_code == 502
         assert account_store.latest_code_id("register", NEW_USER["email"]) is None
 
-        # Saglayici ayarli degilse kod sizdirmak yerine kapali kalir
+        # Saglayici ayarli degilse kayit kodsuz tamamlanir, kod hic uretilmez
         prod.BREVO_API_KEY = ""
-        assert client.post("/api/v1/auth/register", json=NEW_USER).status_code == 503
+        direct = client.post("/api/v1/auth/register", json=NEW_USER)
+        assert direct.status_code == 201
+        assert direct.json()["access_token"]
+        assert "dev_code" not in direct.json()
+        assert _login_status() == 200
+        assert client.post("/api/v1/auth/register", json=NEW_USER).status_code == 409
+        operator = {**NEW_USER, "role": "OGM_OPERATOR"}
+        assert client.post("/api/v1/auth/register", json=operator).status_code == 403
+        # Sifre yenileme kod gerektirdigi icin kapali kalir
+        forgot = client.post("/api/v1/auth/forgot-password", json={"identifier": NEW_USER["phone"]})
+        assert forgot.status_code == 503
     finally:
         app.dependency_overrides.clear()
 

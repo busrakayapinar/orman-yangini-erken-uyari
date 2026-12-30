@@ -70,6 +70,12 @@ export function AuthPage({ onAuthenticated, onClose }: AuthPageProps) {
         role: regRole,
         ...(regRole === "OGM_OPERATOR" ? { invite_code: inviteCode.trim() } : {}),
       });
+      if ("access_token" in res) {
+        // Sunucuda e-posta ayarı yoksa kayıt kodsuz tamamlanır
+        setAuthToken(res.access_token);
+        onAuthenticated({ fullName: res.full_name, role: res.role });
+        return;
+      }
       setRegistrationId(res.registration_id);
       setRegCode("");
       setInfo(res.dev_code ? `${res.message} Kod: ${res.dev_code}` : res.message);
@@ -431,7 +437,7 @@ export function AuthPage({ onAuthenticated, onClose }: AuthPageProps) {
               disabled={loading}
               className="w-full rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 py-2.5 text-xs font-semibold text-white transition-colors"
             >
-              {loading ? "Kod gönderiliyor..." : "Doğrulama Kodu Gönder"}
+              {loading ? "Kaydediliyor..." : "Üye Ol"}
             </button>
           </form>
         )}
