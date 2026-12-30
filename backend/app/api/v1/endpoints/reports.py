@@ -1,12 +1,13 @@
 """Gonullu/STK fotografli ihbar yukleme ve CNN/YOLO on dogrulama endpoint'leri."""
 
-import re
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 
+from app.api.v1.endpoints.auth import get_account_tc_no
 from app.core.audit import record_audit_event
 from app.core.security import require_roles, validate_turkey_coordinates
+from app.core.tc_identity import is_valid_tc_no, mask_tc_no
 from app.schemas.auth import AuditAction, AuthenticatedUser, UserRole
 from app.schemas.report import ReportOverrideRequest, ReportResponse
 from app.services.vision_verifier import (
@@ -31,8 +32,8 @@ router = APIRouter(prefix="/reports", tags=["reports"])
 async def submit_vision_report(
     lat: float = Form(..., description="Ihbar enlemi (Turkiye sinirlari icinde)"),
     lon: float = Form(..., description="Ihbar boylami (Turkiye sinirlari icinde)"),
-    tc_no: Optional[str] = Form(
-        default=None,
+    tc_no: str = Form(
+        ...,
         min_length=11,
         max_length=11,
         description="Guvenlik amacli 11 haneli TC Kimlik No",
@@ -45,15 +46,17 @@ async def submit_vision_report(
 ) -> ReportResponse:
     """Koordinat, TC, MIME tipi, 5 MB boyut ve EXIF temizleme sonrasi duman/ates on dogrulamasi yapar."""
     validate_turkey_coordinates(lat, lon)
-    tc_masked: Optional[str] = None
-    if tc_no is not None and tc_no.strip():
-        cleaned_tc = tc_no.strip()
-        if not re.fullmatch(r"[1-9]\d{10}", cleaned_tc):
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="TC Kimlik No 11 haneli olmali ve 0 ile baslamamalidir.",
-            )
-        tc_masked = f"{cleaned_tc[:3]}******{cleaned_tc[-2:]}"
+    if not is_valid_tc_no(tc_no):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Gecerli bir TC Kimlik No girin.",
+        )
+    account_tc = get_account_tc_no(user.subject)
+    if account_tc is not None and account_tc != tc_no:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Girilen TC Kimlik No, giris yapilan hesaba ait degil.",
+        )
     raw_bytes = await image.read()
 
     try:
@@ -67,7 +70,7 @@ async def submit_vision_report(
             organization=user.organization,
             description=description,
         )
-        report.tc_masked = tc_masked
+        report.tc_masked = mask_tc_no(tc_no)
         return report
     except PayloadTooLargeError as exc:
         raise HTTPException(
@@ -92,12 +95,19 @@ async def submit_vision_report(
     summary="On dogrulamadan gecen ihbarlari listele",
 )
 def get_reports(
-    _user: AuthenticatedUser = Depends(
+    user: AuthenticatedUser = Depends(
         require_roles(UserRole.NGO_VOLUNTEER, UserRole.OGM_OPERATOR, UserRole.ADMIN)
     ),
 ) -> List[ReportResponse]:
     """Kayitli saha ihbarlarini son eklenenden baslayarak dondurur."""
-    return list_reports()
+    reports = list_reports()
+    if user.role != UserRole.NGO_VOLUNTEER:
+        return reports
+    # Gonulluler baska ihbarcilarin TC bilgisini maskeli halde bile goremez
+    return [
+        r if r.reporter_id == user.subject else r.model_copy(update={"tc_masked": None})
+        for r in reports
+    ]
 
 
 @router.post(

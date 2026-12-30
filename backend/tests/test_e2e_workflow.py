@@ -65,6 +65,7 @@ def test_full_wildfire_early_warning_e2e_workflow() -> None:
         "/api/v1/reports",
         headers=ngo_headers,
         data={
+            "tc_no": "10000000146",
             "lat": str(incident_lat),
             "lon": str(incident_lon),
             "description": "Marmaris kuzey yamacinda yogun duman ve alev gozlemi",

@@ -75,8 +75,16 @@ async function requestJson<T>(
   if (!response.ok) {
     let detail = `Sunucu hatası (${response.status})`;
     try {
-      const payload = (await response.json()) as { detail?: string };
-      if (payload?.detail) {
+      const payload = (await response.json()) as {
+        detail?: string | { msg?: string }[];
+      };
+      if (Array.isArray(payload?.detail)) {
+        // FastAPI alan doğrulama hataları dizi olarak döner
+        const messages = payload.detail
+          .map((item) => item.msg?.replace(/^Value error, /, ""))
+          .filter(Boolean);
+        if (messages.length > 0) detail = messages.join(" ");
+      } else if (payload?.detail) {
         detail = payload.detail;
       }
     } catch {
@@ -236,16 +244,14 @@ export const apiClient = {
   async submitReport(params: {
     lat: number;
     lon: number;
-    tc_no?: string;
+    tc_no: string;
     description?: string;
     image: File;
   }): Promise<ReportResponse> {
     const formData = new FormData();
     formData.append("lat", String(params.lat));
     formData.append("lon", String(params.lon));
-    if (params.tc_no && params.tc_no.trim().length > 0) {
-      formData.append("tc_no", params.tc_no.trim());
-    }
+    formData.append("tc_no", params.tc_no.trim());
     if (params.description && params.description.trim().length > 0) {
       formData.append("description", params.description.trim());
     }

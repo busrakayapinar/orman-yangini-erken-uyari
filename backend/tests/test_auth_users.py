@@ -26,7 +26,7 @@ def test_register_and_login_with_tc_or_phone(monkeypatch) -> None:
         "/api/v1/auth/register",
         json={
             "full_name": "Ahmet Yilmaz",
-            "tc_no": "12345678901",
+            "tc_no": "12345678950",
             "phone": "05321234567",
             "email": "ahmet@example.com",
             "password": "gucluSifre123",
@@ -45,7 +45,7 @@ def test_register_and_login_with_tc_or_phone(monkeypatch) -> None:
         "/api/v1/auth/register",
         json={
             "full_name": "Mehmet Yilmaz",
-            "tc_no": "12345678901",
+            "tc_no": "12345678950",
             "phone": "05339998877",
             "email": "mehmet@example.com",
             "password": "gucluSifre123",
@@ -56,7 +56,7 @@ def test_register_and_login_with_tc_or_phone(monkeypatch) -> None:
     # TC ile giris
     tc_login = client.post(
         "/api/v1/auth/login",
-        json={"identifier": "12345678901", "password": "gucluSifre123"},
+        json={"identifier": "12345678950", "password": "gucluSifre123"},
     )
     assert tc_login.status_code == 200
     assert tc_login.json()["access_token"]
@@ -72,7 +72,7 @@ def test_register_and_login_with_tc_or_phone(monkeypatch) -> None:
     # Hatali sifre 401
     bad_login = client.post(
         "/api/v1/auth/login",
-        json={"identifier": "12345678901", "password": "yanlisSifre"},
+        json={"identifier": "12345678950", "password": "yanlisSifre"},
     )
     assert bad_login.status_code == 401
 
@@ -82,7 +82,7 @@ def test_forgot_and_reset_password_flow() -> None:
         "/api/v1/auth/register",
         json={
             "full_name": "Zeynep Kaya",
-            "tc_no": "23456789012",
+            "tc_no": "23456789060",
             "phone": "05441112233",
             "email": "zeynep@example.com",
             "password": "ilkSifre123",
@@ -100,7 +100,7 @@ def test_forgot_and_reset_password_flow() -> None:
     reset_resp = client.post(
         "/api/v1/auth/reset-password",
         json={
-            "identifier": "23456789012",
+            "identifier": "23456789060",
             "reset_code": code,
             "new_password": "yeniSifre456",
         },
@@ -116,7 +116,7 @@ def test_forgot_and_reset_password_flow() -> None:
 
     new_login = client.post(
         "/api/v1/auth/login",
-        json={"identifier": "23456789012", "password": "yeniSifre456"},
+        json={"identifier": "23456789060", "password": "yeniSifre456"},
     )
     assert new_login.status_code == 200
 
@@ -126,7 +126,7 @@ def test_register_rejects_admin_role() -> None:
         "/api/v1/auth/register",
         json={
             "full_name": "Sahte Yonetici",
-            "tc_no": "34567890123",
+            "tc_no": "34567890170",
             "phone": "05551112233",
             "email": "sahte@example.com",
             "password": "gucluSifre123",
@@ -150,7 +150,7 @@ def test_role_header_is_ignored_outside_development() -> None:
 def test_operator_signup_requires_valid_invite_code(monkeypatch) -> None:
     payload = {
         "full_name": "Davetsiz Operator",
-        "tc_no": "45678901234",
+        "tc_no": "45678901280",
         "phone": "05561112233",
         "email": "davetsiz@example.com",
         "password": "gucluSifre123",
@@ -173,3 +173,17 @@ def test_operator_signup_requires_valid_invite_code(monkeypatch) -> None:
     assert register(role="NGO_VOLUNTEER") == 201
     clear_users_store()
     assert register(invite_code="dogru-kod") == 201
+
+
+def test_register_rejects_tc_with_wrong_check_digits() -> None:
+    resp = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Hatali Tc",
+            "tc_no": "12345678901",
+            "phone": "05571112233",
+            "email": "hatali@example.com",
+            "password": "gucluSifre123",
+        },
+    )
+    assert resp.status_code == 422

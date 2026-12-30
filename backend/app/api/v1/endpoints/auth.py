@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.core.audit import get_audit_events
 from app.core.config import Settings, get_settings
 from app.core.security import create_access_token, require_roles
+from app.core.tc_identity import is_valid_tc_no
 from app.schemas.auth import AuditAction, AuditEvent, AuthenticatedUser, UserRole
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -86,8 +87,8 @@ class RegisterRequest(BaseModel):
     @classmethod
     def validate_tc_no(cls, value: str) -> str:
         cleaned = value.strip()
-        if not re.fullmatch(r"[1-9]\d{10}", cleaned):
-            raise ValueError("TC Kimlik No 11 haneli olmali ve 0 ile baslamamalidir.")
+        if not is_valid_tc_no(cleaned):
+            raise ValueError("Gecerli bir TC Kimlik No girin.")
         return cleaned
 
     @field_validator("phone")
@@ -150,6 +151,12 @@ class ResetPasswordRequest(BaseModel):
     identifier: str = Field(..., min_length=5, max_length=120, description="TC Kimlik No, Telefon No veya E-posta")
     reset_code: str = Field(..., min_length=6, max_length=6, description="6 haneli dogrulama kodu")
     new_password: str = Field(..., min_length=6, max_length=128, description="Yeni sifre")
+
+
+def get_account_tc_no(user_id: str) -> Optional[str]:
+    """Kayitli hesabin TC Kimlik No bilgisini dondurur; hesap bellekte yoksa None."""
+    user = _USERS_BY_ID.get(user_id)
+    return user["tc_no"] if user else None
 
 
 def _find_user_by_identifier(identifier: str) -> Optional[dict]:

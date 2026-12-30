@@ -12,6 +12,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from app.api.v1.endpoints.auth import clear_users_store  # noqa: E402
 from app.core.audit import clear_audit_events, get_audit_events  # noqa: E402
 from app.core.security import create_access_token  # noqa: E402
 from app.main import app  # noqa: E402
@@ -23,10 +24,14 @@ from app.services.vision_verifier import (  # noqa: E402
 
 client = TestClient(app)
 
+VALID_TC = "10000000146"  # Bilinen test numarasi
+OTHER_VALID_TC = "23456789060"
+
 
 def setup_function() -> None:
     clear_audit_events()
     clear_reports_store()
+    clear_users_store()
 
 
 def _encode_image(rgb: np.ndarray, fmt: str = "PNG", exif_bytes: bytes | None = None) -> bytes:
@@ -86,7 +91,7 @@ def test_rejects_invalid_mime_type_and_oversized_file() -> None:
     resp_bad_mime = client.post(
         "/api/v1/reports",
         headers=headers,
-        data={"lat": "36.862", "lon": "28.280", "description": "Test"},
+        data={"tc_no": VALID_TC, "lat": "36.862", "lon": "28.280", "description": "Test"},
         files={"image": ("note.txt", b"not an image", "text/plain")},
     )
     assert resp_bad_mime.status_code == 415
@@ -96,7 +101,7 @@ def test_rejects_invalid_mime_type_and_oversized_file() -> None:
     resp_spoofed = client.post(
         "/api/v1/reports",
         headers=headers,
-        data={"lat": "36.862", "lon": "28.280"},
+        data={"tc_no": VALID_TC, "lat": "36.862", "lon": "28.280"},
         files={"image": ("spoof.jpg", png_bytes, "image/jpeg")},
     )
     assert resp_spoofed.status_code == 415
@@ -106,7 +111,7 @@ def test_rejects_invalid_mime_type_and_oversized_file() -> None:
     resp_big = client.post(
         "/api/v1/reports",
         headers=headers,
-        data={"lat": "36.862", "lon": "28.280"},
+        data={"tc_no": VALID_TC, "lat": "36.862", "lon": "28.280"},
         files={"image": ("huge.jpg", oversized, "image/jpeg")},
     )
     assert resp_big.status_code == 413
@@ -115,7 +120,7 @@ def test_rejects_invalid_mime_type_and_oversized_file() -> None:
     resp_coords = client.post(
         "/api/v1/reports",
         headers=headers,
-        data={"lat": "48.8566", "lon": "2.3522"},
+        data={"tc_no": VALID_TC, "lat": "48.8566", "lon": "2.3522"},
         files={"image": ("clear.png", png_bytes, "image/png")},
     )
     assert resp_coords.status_code == 422
@@ -150,7 +155,7 @@ def test_smoke_dense_image_returns_verified_smoke_and_clear_is_filtered() -> Non
     resp_smoke = client.post(
         "/api/v1/reports",
         headers=headers,
-        data={"lat": "36.865", "lon": "28.285", "description": "Marmaris sirtlarinda yogun duman"},
+        data={"tc_no": VALID_TC, "lat": "36.865", "lon": "28.285", "description": "Marmaris sirtlarinda yogun duman"},
         files={"image": ("smoke.png", smoke_bytes, "image/png")},
     )
     assert resp_smoke.status_code == 201
@@ -167,7 +172,7 @@ def test_smoke_dense_image_returns_verified_smoke_and_clear_is_filtered() -> Non
     resp_fire = client.post(
         "/api/v1/reports",
         headers=headers,
-        data={"lat": "37.034", "lon": "27.430"},
+        data={"tc_no": VALID_TC, "lat": "37.034", "lon": "27.430"},
         files={"image": ("fire.png", fire_bytes, "image/png")},
     )
     assert resp_fire.status_code == 201
@@ -179,7 +184,7 @@ def test_smoke_dense_image_returns_verified_smoke_and_clear_is_filtered() -> Non
     resp_clear = client.post(
         "/api/v1/reports",
         headers=headers,
-        data={"lat": "36.900", "lon": "28.300"},
+        data={"tc_no": VALID_TC, "lat": "36.900", "lon": "28.300"},
         files={"image": ("clear.png", clear_bytes, "image/png")},
     )
     assert resp_clear.status_code == 201
@@ -196,7 +201,7 @@ def test_operator_override_requires_rbac_and_records_audit() -> None:
     create_resp = client.post(
         "/api/v1/reports",
         headers={"Authorization": f"Bearer {ngo_token}"},
-        data={"lat": "36.862", "lon": "28.280"},
+        data={"tc_no": VALID_TC, "lat": "36.862", "lon": "28.280"},
         files={"image": ("clear.png", _make_clear_forest_image(), "image/png")},
     )
     assert create_resp.status_code == 201
@@ -226,3 +231,50 @@ def test_operator_override_requires_rbac_and_records_audit() -> None:
     assert len(overrides) == 1
     assert overrides[0].details["report_id"] == report_id
     assert overrides[0].details["new_status"] == "NEEDS_OPERATOR_REVIEW"
+
+
+def _submit(token: str, **extra):
+    return client.post(
+        "/api/v1/reports",
+        headers={"Authorization": f"Bearer {token}"},
+        data={"lat": "36.862", "lon": "28.280", **extra},
+        files={"image": ("clear.png", _make_clear_forest_image(), "image/png")},
+    )
+
+
+def test_report_requires_valid_tc_no() -> None:
+    token = create_access_token(subject="ngo-tc", role=UserRole.NGO_VOLUNTEER)
+    assert _submit(token).status_code == 422
+    for bad in ("", "123", "12345678901", "01234567890", "abcdefghijk"):
+        assert _submit(token, tc_no=bad).status_code == 422, bad
+
+    ok = _submit(token, tc_no=VALID_TC)
+    assert ok.status_code == 201
+    assert ok.json()["tc_masked"] == "100******46"
+    assert VALID_TC not in ok.text
+
+
+def test_report_tc_must_match_account_and_is_hidden_from_other_volunteers() -> None:
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Ihbar Eden",
+            "tc_no": VALID_TC,
+            "phone": "05321112233",
+            "email": "ihbar@example.com",
+            "password": "gucluSifre123",
+        },
+    )
+    assert reg.status_code == 201
+    token = reg.json()["access_token"]
+    assert _submit(token, tc_no=OTHER_VALID_TC).status_code == 403
+    assert _submit(token, tc_no=VALID_TC).status_code == 201
+
+    def listed_tc(auth_token: str):
+        resp = client.get("/api/v1/reports", headers={"Authorization": f"Bearer {auth_token}"})
+        assert len(resp.json()) == 1
+        return resp.json()[0]["tc_masked"]
+
+    assert listed_tc(token) == "100******46"
+    assert listed_tc(create_access_token(subject="ogm", role=UserRole.OGM_OPERATOR)) == "100******46"
+    assert listed_tc(create_access_token(subject="baska", role=UserRole.NGO_VOLUNTEER)) is None

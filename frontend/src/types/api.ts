@@ -314,6 +314,7 @@ export interface ReportResponse {
   reporter_id: string;
   reporter_role: string;
   organization?: string | null;
+  tc_masked?: string | null;
   lat: number;
   lon: number;
   description?: string | null;
