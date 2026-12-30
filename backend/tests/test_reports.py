@@ -12,15 +12,17 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.api.v1.endpoints.auth import clear_users_store  # noqa: E402
 from app.core.audit import clear_audit_events, get_audit_events  # noqa: E402
+from app.core.rate_limit import get_rate_limiter  # noqa: E402
 from app.core.security import create_access_token  # noqa: E402
 from app.main import app  # noqa: E402
 from app.schemas.auth import AuditAction, UserRole  # noqa: E402
+from app.services import account_store  # noqa: E402
 from app.services.vision_verifier import (  # noqa: E402
     clear_reports_store,
     validate_and_sanitize_image,
 )
+from tests.auth_helpers import register_and_verify  # noqa: E402
 
 client = TestClient(app)
 
@@ -31,7 +33,8 @@ OTHER_VALID_TC = "23456789060"
 def setup_function() -> None:
     clear_audit_events()
     clear_reports_store()
-    clear_users_store()
+    account_store.clear_all()
+    get_rate_limiter().reset()
 
 
 def _encode_image(rgb: np.ndarray, fmt: str = "PNG", exif_bytes: bytes | None = None) -> bytes:
@@ -255,9 +258,9 @@ def test_report_requires_valid_tc_no() -> None:
 
 
 def test_report_tc_must_match_account_and_is_hidden_from_other_volunteers() -> None:
-    reg = client.post(
-        "/api/v1/auth/register",
-        json={
+    reg = register_and_verify(
+        client,
+        {
             "full_name": "Ihbar Eden",
             "tc_no": VALID_TC,
             "phone": "05321112233",

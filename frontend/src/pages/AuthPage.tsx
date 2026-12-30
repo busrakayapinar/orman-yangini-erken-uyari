@@ -27,6 +27,8 @@ export function AuthPage({ onAuthenticated, onClose }: AuthPageProps) {
   const [regPassword, setRegPassword] = useState("");
   const [regRole, setRegRole] = useState<"NGO_VOLUNTEER" | "OGM_OPERATOR">("NGO_VOLUNTEER");
   const [inviteCode, setInviteCode] = useState("");
+  const [registrationId, setRegistrationId] = useState<string | null>(null);
+  const [regCode, setRegCode] = useState("");
 
   // Forgot password state
   const [forgotIdentifier, setForgotIdentifier] = useState("");
@@ -54,8 +56,7 @@ export function AuthPage({ onAuthenticated, onClose }: AuthPageProps) {
     }
   };
 
-  const handleRegister = async (e: FormEvent) => {
-    e.preventDefault();
+  const requestRegistrationCode = async () => {
     setError(null);
     setInfo(null);
     setLoading(true);
@@ -69,10 +70,36 @@ export function AuthPage({ onAuthenticated, onClose }: AuthPageProps) {
         role: regRole,
         ...(regRole === "OGM_OPERATOR" ? { invite_code: inviteCode.trim() } : {}),
       });
+      setRegistrationId(res.registration_id);
+      setRegCode("");
+      setInfo(res.dev_code ? `${res.message} Kod: ${res.dev_code}` : res.message);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.detail : "Kayıt başarısız.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRegister = async (e: FormEvent) => {
+    e.preventDefault();
+    await requestRegistrationCode();
+  };
+
+  const handleVerifyRegistration = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!registrationId) return;
+    setError(null);
+    setInfo(null);
+    setLoading(true);
+    try {
+      const res = await apiClient.verifyRegistration({
+        registration_id: registrationId,
+        code: regCode,
+      });
       setAuthToken(res.access_token);
       onAuthenticated({ fullName: res.full_name, role: res.role });
     } catch (err) {
-      setError(err instanceof ApiError ? err.detail : "Kayıt başarısız.");
+      setError(err instanceof ApiError ? err.detail : "Kod doğrulanamadı.");
     } finally {
       setLoading(false);
     }
@@ -86,7 +113,7 @@ export function AuthPage({ onAuthenticated, onClose }: AuthPageProps) {
     try {
       const res = await apiClient.forgotPassword(forgotIdentifier.trim());
       setCodeSent(true);
-      setDemoResetCode(res.reset_code ?? null);
+      setDemoResetCode(res.dev_code ?? null);
       setInfo(res.message);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Sıfırlama kodu oluşturulamadı.");
@@ -154,6 +181,7 @@ export function AuthPage({ onAuthenticated, onClose }: AuthPageProps) {
             onClick={() => {
               setTab("login");
               setError(null);
+              setInfo(null);
             }}
             className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
               tab === "login"
@@ -168,6 +196,7 @@ export function AuthPage({ onAuthenticated, onClose }: AuthPageProps) {
             onClick={() => {
               setTab("register");
               setError(null);
+              setInfo(null);
             }}
             className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
               tab === "register"
@@ -182,6 +211,7 @@ export function AuthPage({ onAuthenticated, onClose }: AuthPageProps) {
             onClick={() => {
               setTab("forgot");
               setError(null);
+              setInfo(null);
             }}
             className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
               tab === "forgot"
@@ -265,7 +295,7 @@ export function AuthPage({ onAuthenticated, onClose }: AuthPageProps) {
         )}
 
         {/* REGISTER FORM */}
-        {tab === "register" && (
+        {tab === "register" && !registrationId && (
           <form onSubmit={handleRegister} className="space-y-2.5">
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1">
@@ -401,8 +431,68 @@ export function AuthPage({ onAuthenticated, onClose }: AuthPageProps) {
               disabled={loading}
               className="w-full rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 py-2.5 text-xs font-semibold text-white transition-colors"
             >
-              {loading ? "Kayıt oluşturuluyor..." : "Üye Ol ve Giriş Yap"}
+              {loading ? "Kod gönderiliyor..." : "Doğrulama Kodu Gönder"}
             </button>
+          </form>
+        )}
+
+        {/* REGISTER CODE FORM */}
+        {tab === "register" && registrationId && (
+          <form onSubmit={handleVerifyRegistration} className="space-y-3">
+            <p className="text-xs text-slate-300">
+              <span className="font-semibold text-slate-100">{email.trim()}</span> adresine gelen
+              kodu girin. Kod doğrulanmadan hesabınız oluşmaz. Gelmediyse spam klasörüne bakın.
+            </p>
+            <div>
+              <label
+                htmlFor="register-code"
+                className="block text-xs font-medium text-slate-300 mb-1"
+              >
+                6 Haneli Doğrulama Kodu
+              </label>
+              <input
+                id="register-code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                title="6 haneli kod"
+                required
+                maxLength={6}
+                value={regCode}
+                onChange={(e) => setRegCode(e.target.value.replace(/\D/g, ""))}
+                placeholder="123456"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-mono text-slate-100 focus:border-amber-500 focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 py-2.5 text-xs font-semibold text-white transition-colors"
+            >
+              {loading ? "Doğrulanıyor..." : "Doğrula ve Üyeliği Tamamla"}
+            </button>
+            <div className="flex justify-between">
+              <button
+                type="button"
+                onClick={() => {
+                  setRegistrationId(null);
+                  setError(null);
+                  setInfo(null);
+                }}
+                className="py-1 text-xs text-slate-400 hover:text-slate-200"
+              >
+                Bilgileri düzelt
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={requestRegistrationCode}
+                className="py-1 text-xs text-slate-400 hover:text-slate-200 disabled:opacity-50"
+              >
+                Kodu yeniden gönder
+              </button>
+            </div>
           </form>
         )}
 
@@ -451,7 +541,11 @@ export function AuthPage({ onAuthenticated, onClose }: AuthPageProps) {
                     required
                     maxLength={6}
                     value={resetCode}
-                    onChange={(e) => setResetCode(e.target.value)}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{6}"
+                    title="6 haneli kod"
+                    onChange={(e) => setResetCode(e.target.value.replace(/\D/g, ""))}
                     placeholder="123456"
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono text-slate-100 focus:border-sky-500 focus:outline-none"
                   />
@@ -476,6 +570,18 @@ export function AuthPage({ onAuthenticated, onClose }: AuthPageProps) {
                   className="w-full rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 py-2.5 text-xs font-semibold text-white transition-colors"
                 >
                   {loading ? "Güncelleniyor..." : "Şifreyi Güncelle"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCodeSent(false);
+                    setResetCode("");
+                    setError(null);
+                    setInfo(null);
+                  }}
+                  className="w-full py-1 text-xs text-slate-400 hover:text-slate-200"
+                >
+                  Kod gelmedi mi? Geri dönüp yeniden isteyin
                 </button>
               </form>
             )}

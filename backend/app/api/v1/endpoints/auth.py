@@ -4,17 +4,18 @@ import hashlib
 import hmac
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional
+from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
 
 from app.core.audit import get_audit_events
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import rate_limit
 from app.core.security import create_access_token, require_roles
-from app.core.tc_identity import is_valid_tc_no
+from app.core.tc_identity import is_valid_tc_no, mask_tc_no
 from app.schemas.auth import AuditAction, AuditEvent, AuthenticatedUser, UserRole
+from app.services import account_store, mailer
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -49,17 +50,6 @@ def _is_valid_invite_code(provided: Optional[str], expected: str) -> bool:
     if not expected or not provided:
         return False
     return hmac.compare_digest(provided.strip().encode("utf-8"), expected.encode("utf-8"))
-
-
-# In-memory kullanici ve sifre sifirlama deposu
-_USERS_BY_ID: Dict[str, dict] = {}
-_RESET_CODES: Dict[str, dict] = {}
-
-
-def clear_users_store() -> None:
-    """Testler icin kullanici ve sifirlama kodu deposunu temizler."""
-    _USERS_BY_ID.clear()
-    _RESET_CODES.clear()
 
 
 class RegisterRequest(BaseModel):
@@ -122,11 +112,26 @@ class AuthUserResponse(BaseModel):
     token_type: str = "bearer"
     user_id: str
     full_name: str
-    tc_no: str
+    tc_masked: str
     phone: str
     email: str
     role: UserRole
     organization: Optional[str] = None
+
+
+class RegisterPendingResponse(BaseModel):
+    """Kayit kodu gonderildi; hesap kod dogrulanana kadar olusmaz."""
+
+    message: str
+    registration_id: str = Field(..., description="Kod dogrulama adiminda gonderilecek kimlik")
+    dev_code: Optional[str] = Field(default=None, description="Yalnizca gelistirme ortaminda dolu gelir")
+
+
+class RegisterVerifyRequest(BaseModel):
+    """E-postaya gelen kodla kaydi tamamlama istegi."""
+
+    registration_id: str = Field(..., min_length=10, max_length=64)
+    code: str = Field(..., pattern=r"^[0-9]{6}$", description="6 haneli dogrulama kodu")
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -139,46 +144,76 @@ class ForgotPasswordResponse(BaseModel):
     """Sifre sifirlama kodu yaniti."""
 
     message: str
-    reset_code: Optional[str] = Field(
-        default=None,
-        description="Gelistirme/demo ortami icin uretilen 6 haneli dogrulama kodu",
-    )
+    dev_code: Optional[str] = Field(default=None, description="Yalnizca gelistirme ortaminda dolu gelir")
 
 
 class ResetPasswordRequest(BaseModel):
     """Dogrulama kodu ile yeni sifre belirleme istegi."""
 
     identifier: str = Field(..., min_length=5, max_length=120, description="TC Kimlik No, Telefon No veya E-posta")
-    reset_code: str = Field(..., min_length=6, max_length=6, description="6 haneli dogrulama kodu")
+    reset_code: str = Field(..., pattern=r"^[0-9]{6}$", description="6 haneli dogrulama kodu")
     new_password: str = Field(..., min_length=6, max_length=128, description="Yeni sifre")
-
-
-def get_account_tc_no(user_id: str) -> Optional[str]:
-    """Kayitli hesabin TC Kimlik No bilgisini dondurur; hesap bellekte yoksa None."""
-    user = _USERS_BY_ID.get(user_id)
-    return user["tc_no"] if user else None
 
 
 def _find_user_by_identifier(identifier: str) -> Optional[dict]:
     raw = identifier.strip()
-    lower = raw.lower()
-    norm_phone = _normalize_phone(raw)
-    for user in _USERS_BY_ID.values():
-        if user["tc_no"] == raw or user["phone"] == norm_phone or user["email"] == lower:
-            return user
-    return None
+    if "@" in raw:
+        return account_store.find_user(email=raw.lower())
+    return account_store.find_user(tc_no=raw, phone=_normalize_phone(raw))
+
+
+def _exposes_dev_code(settings: Settings) -> bool:
+    return settings.APP_ENV.strip().lower() == "development" and not mailer.is_configured(settings)
+
+
+def _ensure_mail_available(settings: Settings) -> None:
+    if not mailer.is_configured(settings) and not _exposes_dev_code(settings):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="E-posta gonderimi su an kullanilamiyor. Lutfen daha sonra deneyin.",
+        )
+
+
+def _ensure_not_registered(tc_no: str, phone: str, email: str) -> None:
+    checks = (
+        ({"tc_no": tc_no}, "Bu TC Kimlik No ile kayitli bir hesap zaten var."),
+        ({"phone": phone}, "Bu telefon numarasi ile kayitli bir hesap zaten var."),
+        ({"email": email}, "Bu e-posta adresi ile kayitli bir hesap zaten var."),
+    )
+    for query, message in checks:
+        if account_store.find_user(**query) is not None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=message)
+
+
+def _auth_response(user: dict) -> AuthUserResponse:
+    role = UserRole(user["role"])
+    token = create_access_token(
+        subject=user["user_id"], role=role, organization=user["organization"]
+    )
+    return AuthUserResponse(
+        access_token=token,
+        user_id=user["user_id"],
+        full_name=user["full_name"],
+        tc_masked=user["tc_masked"],
+        phone=user["phone"],
+        email=user["email"],
+        role=role,
+        organization=user["organization"],
+    )
 
 
 @router.post(
     "/register",
-    response_model=AuthUserResponse,
-    status_code=status.HTTP_201_CREATED,
-    summary="Ad soyad, TC, telefon no, e-posta ve sifre ile uye kaydi",
+    response_model=RegisterPendingResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Uye kaydini baslat ve e-postaya dogrulama kodu gonder",
+    dependencies=[Depends(rate_limit(max_requests=10))],
 )
 def register_user(
     payload: RegisterRequest,
     settings: Settings = Depends(get_settings),
-) -> AuthUserResponse:
+) -> RegisterPendingResponse:
+    """Hesap olusturmaz; bilgiler kod dogrulanana kadar beklemede tutulur."""
     if payload.role == UserRole.OGM_OPERATOR and not _is_valid_invite_code(
         payload.invite_code, settings.OPERATOR_INVITE_CODE
     ):
@@ -186,59 +221,81 @@ def register_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="OGM operatoru kaydi icin gecerli bir davet kodu gerekli.",
         )
+    _ensure_mail_available(settings)
+    _ensure_not_registered(payload.tc_no, payload.phone, payload.email)
 
-    for existing in _USERS_BY_ID.values():
-        if existing["tc_no"] == payload.tc_no:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Bu TC Kimlik No ile kayitli bir hesap zaten var.",
-            )
-        if existing["phone"] == payload.phone:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Bu telefon numarasi ile kayitli bir hesap zaten var.",
-            )
-        if existing["email"] == payload.email:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Bu e-posta adresi ile kayitli bir hesap zaten var.",
-            )
-
-    user_id = f"usr-{secrets.token_hex(4)}"
-    org = payload.organization or ("OGM" if payload.role == UserRole.OGM_OPERATOR else "STK")
-    user_record = {
-        "user_id": user_id,
+    pending = {
         "full_name": payload.full_name.strip(),
-        "tc_no": payload.tc_no,
+        "tc_hash": account_store.hash_tc_no(payload.tc_no),
+        "tc_masked": mask_tc_no(payload.tc_no),
         "phone": payload.phone,
         "email": payload.email,
         "password_hash": _hash_password(payload.password),
-        "role": payload.role,
-        "organization": org,
+        "role": payload.role.value,
+        "organization": payload.organization
+        or ("OGM" if payload.role == UserRole.OGM_OPERATOR else "STK"),
     }
-    _USERS_BY_ID[user_id] = user_record
+    try:
+        registration_id, code = account_store.issue_code(
+            account_store.PURPOSE_REGISTER, payload.email, pending
+        )
+    except account_store.CodeLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Bu adrese yakin zamanda kod gonderildi. En az 1 dakika bekleyin; gunluk sinir 5 koddur.",
+        ) from exc
 
-    token = create_access_token(
-        subject=user_id,
-        role=payload.role,
-        organization=org,
+    if _exposes_dev_code(settings):
+        return RegisterPendingResponse(
+            message="Gelistirme ortami: kod e-posta yerine yanitta dondu.",
+            registration_id=registration_id,
+            dev_code=code,
+        )
+    try:
+        mailer.send_code_email(settings, payload.email, code, "Üyelik kaydı")
+    except mailer.MailDeliveryError as exc:
+        account_store.discard_code(registration_id)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Dogrulama e-postasi gonderilemedi. E-posta adresinizi kontrol edip yeniden deneyin.",
+        ) from exc
+    return RegisterPendingResponse(
+        message="6 haneli dogrulama kodu e-posta adresinize gonderildi (15 dakika gecerli).",
+        registration_id=registration_id,
     )
-    return AuthUserResponse(
-        access_token=token,
-        user_id=user_id,
-        full_name=user_record["full_name"],
-        tc_no=user_record["tc_no"],
-        phone=user_record["phone"],
-        email=user_record["email"],
-        role=user_record["role"],
-        organization=user_record["organization"],
+
+
+@router.post(
+    "/register/verify",
+    response_model=AuthUserResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="E-postaya gelen kodla uyeligi tamamla",
+    dependencies=[Depends(rate_limit(max_requests=20))],
+)
+def verify_registration(payload: RegisterVerifyRequest) -> AuthUserResponse:
+    pending = account_store.consume_code(
+        account_store.PURPOSE_REGISTER, payload.registration_id, payload.code
     )
+    if pending is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Dogrulama kodu hatali veya suresi dolmus. Hesap olusturulmadi.",
+        )
+    try:
+        user = account_store.create_user(pending)
+    except account_store.DuplicateAccountError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Bu bilgilerle kayitli bir hesap zaten var.",
+        ) from exc
+    return _auth_response(user)
 
 
 @router.post(
     "/login",
     response_model=AuthUserResponse,
     summary="Telefon No veya TC Kimlik No ve sifre ile giris yap",
+    dependencies=[Depends(rate_limit(max_requests=20))],
 )
 def login_user(payload: LoginRequest) -> AuthUserResponse:
     user = _find_user_by_identifier(payload.identifier)
@@ -247,80 +304,72 @@ def login_user(payload: LoginRequest) -> AuthUserResponse:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="TC/Telefon numarasi veya sifre hatali.",
         )
+    return _auth_response(user)
 
-    token = create_access_token(
-        subject=user["user_id"],
-        role=user["role"],
-        organization=user["organization"],
-    )
-    return AuthUserResponse(
-        access_token=token,
-        user_id=user["user_id"],
-        full_name=user["full_name"],
-        tc_no=user["tc_no"],
-        phone=user["phone"],
-        email=user["email"],
-        role=user["role"],
-        organization=user["organization"],
-    )
+
+def _send_reset_email(settings: Settings, code_id: str, email: str, code: str) -> None:
+    try:
+        mailer.send_code_email(settings, email, code, "Şifre yenileme")
+    except mailer.MailDeliveryError:
+        account_store.discard_code(code_id)
 
 
 @router.post(
     "/forgot-password",
     response_model=ForgotPasswordResponse,
-    summary="Sifre sifirlama kodu olustur",
+    summary="Sifre yenileme kodunu kayitli e-postaya gonder",
+    dependencies=[Depends(rate_limit(max_requests=10))],
 )
 def forgot_password(
     payload: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
     settings: Settings = Depends(get_settings),
 ) -> ForgotPasswordResponse:
+    """Hesap olsa da olmasa da ayni yaniti verir; boylece kimin kayitli oldugu ogrenilemez."""
+    _ensure_mail_available(settings)
+    response = ForgotPasswordResponse(
+        message=(
+            "Bu bilgiye ait bir hesap varsa kayitli e-posta adresine 6 haneli kod gonderildi "
+            "(15 dakika gecerli). Yeni kod icin en az 1 dakika bekleyin."
+        )
+    )
     user = _find_user_by_identifier(payload.identifier)
     if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Bu bilgiye ait kayitli kullanici bulunamadi.",
+        return response
+    try:
+        code_id, code = account_store.issue_code(
+            account_store.PURPOSE_RESET, user["email"], {"user_id": user["user_id"]}
         )
-
-    code = f"{secrets.randbelow(900000) + 100000}"
-    _RESET_CODES[user["user_id"]] = {
-        "code": code,
-        "expires_at": datetime.now(timezone.utc) + timedelta(minutes=15),
-    }
-
-    return ForgotPasswordResponse(
-        message="6 haneli sifre sifirlama kodu olusturuldu (15 dakika gecerli).",
-        reset_code=code if settings.APP_ENV.lower() != "production" else None,
-    )
+    except account_store.CodeLimitError:
+        return response
+    if _exposes_dev_code(settings):
+        response.dev_code = code
+    else:
+        background_tasks.add_task(_send_reset_email, settings, code_id, user["email"], code)
+    return response
 
 
 @router.post(
     "/reset-password",
     summary="Dogrulama kodu ile yeni sifre belirle",
+    dependencies=[Depends(rate_limit(max_requests=20))],
 )
 def reset_password(payload: ResetPasswordRequest) -> dict:
     user = _find_user_by_identifier(payload.identifier)
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Kullanici bulunamadi.",
-        )
-
-    record = _RESET_CODES.get(user["user_id"])
-    if record is None or record["code"] != payload.reset_code.strip():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Sifirlama kodu gecersiz.",
-        )
-
-    if datetime.now(timezone.utc) > record["expires_at"]:
-        _RESET_CODES.pop(user["user_id"], None)
+    code_id = (
+        account_store.latest_code_id(account_store.PURPOSE_RESET, user["email"]) if user else None
+    )
+    used = (
+        account_store.consume_code(account_store.PURPOSE_RESET, code_id, payload.reset_code)
+        if code_id
+        else None
+    )
+    if user is None or used is None or used["user_id"] != user["user_id"]:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Sifirlama kodunun suresi dolmus.",
+            detail="Dogrulama kodu hatali veya suresi dolmus.",
         )
-
-    user["password_hash"] = _hash_password(payload.new_password)
-    _RESET_CODES.pop(user["user_id"], None)
+    account_store.set_password_hash(user["user_id"], _hash_password(payload.new_password))
     return {"message": "Sifreniz basariyla guncellendi. Yeni sifrenizle giris yapabilirsiniz."}
 
 

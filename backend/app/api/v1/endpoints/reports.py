@@ -3,13 +3,14 @@
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 
-from app.api.v1.endpoints.auth import get_account_tc_no
 from app.core.audit import record_audit_event
 from app.core.security import require_roles, validate_turkey_coordinates
 from app.core.tc_identity import is_valid_tc_no, mask_tc_no
 from app.schemas.auth import AuditAction, AuthenticatedUser, UserRole
 from app.schemas.report import ReportOverrideRequest, ReportResponse
+from app.services import account_store
 from app.services.vision_verifier import (
     InvalidImageError,
     PayloadTooLargeError,
@@ -51,8 +52,9 @@ async def submit_vision_report(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Gecerli bir TC Kimlik No girin.",
         )
-    account_tc = get_account_tc_no(user.subject)
-    if account_tc is not None and account_tc != tc_no:
+    # Dosya okuma async oldugu icin veritabani sorgusu ayri is parcaciginda calisir
+    account = await run_in_threadpool(account_store.get_user, user.subject)
+    if account is not None and account["tc_hash"] != account_store.hash_tc_no(tc_no):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Girilen TC Kimlik No, giris yapilan hesaba ait degil.",

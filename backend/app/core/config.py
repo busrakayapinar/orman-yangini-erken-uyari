@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     # Bos ise OGM_OPERATOR kaydi tamamen kapalidir
     OPERATOR_INVITE_CODE: str = ""
+
+    # Hesap deposu ve dogrulama e-postasi. DATABASE_URL bos ise hesaplar yalnizca bellekte tutulur
+    DATABASE_URL: str = ""
+    BREVO_API_KEY: str = ""
+    MAIL_FROM: str = ""
     ALLOWED_ORIGINS: str = "http://localhost:5173,http://localhost:3000"
     RATE_LIMIT_PER_MINUTE: int = 60
 

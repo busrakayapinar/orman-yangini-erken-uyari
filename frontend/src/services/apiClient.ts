@@ -122,16 +122,18 @@ export const apiClient = {
     password: string;
     role: "OGM_OPERATOR" | "NGO_VOLUNTEER";
     invite_code?: string;
-  }): Promise<{
-    access_token: string;
-    user_id: string;
-    full_name: string;
-    tc_no: string;
-    phone: string;
-    email: string;
-    role: string;
-  }> {
+  }): Promise<{ message: string; registration_id: string; dev_code?: string | null }> {
     return requestJson("/auth/register", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async verifyRegistration(payload: {
+    registration_id: string;
+    code: string;
+  }): Promise<{ access_token: string; full_name: string; role: string }> {
+    return requestJson("/auth/register/verify", {
       method: "POST",
       body: JSON.stringify(payload),
     });
@@ -144,7 +146,7 @@ export const apiClient = {
     access_token: string;
     user_id: string;
     full_name: string;
-    tc_no: string;
+    tc_masked: string;
     phone: string;
     email: string;
     role: string;
@@ -157,7 +159,7 @@ export const apiClient = {
 
   async forgotPassword(identifier: string): Promise<{
     message: string;
-    reset_code?: string | null;
+    dev_code?: string | null;
   }> {
     return requestJson("/auth/forgot-password", {
       method: "POST",
