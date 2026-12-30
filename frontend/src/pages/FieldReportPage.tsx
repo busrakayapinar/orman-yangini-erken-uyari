@@ -33,6 +33,7 @@ const STATUS_CONFIG: Record<
 };
 
 export function FieldReportPage() {
+  const [tcNo, setTcNo] = useState("");
   const [lat, setLat] = useState("36.85420");
   const [lon, setLon] = useState("28.27410");
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
@@ -125,6 +126,11 @@ export function FieldReportPage() {
       return;
     }
 
+    if (!/^[1-9]\d{10}$/.test(tcNo.trim())) {
+      setError("Güvenlik amaçlı 11 haneli geçerli TC Kimlik No giriniz.");
+      return;
+    }
+
     if (!imageFile) {
       setError("Lütfen saha fotoğrafı çekin veya yükleyin.");
       return;
@@ -135,6 +141,7 @@ export function FieldReportPage() {
       const report = await apiClient.submitReport({
         lat: parsedLat,
         lon: parsedLon,
+        tc_no: tcNo.trim(),
         description,
         image: imageFile,
       });
@@ -167,6 +174,22 @@ export function FieldReportPage() {
       </header>
 
       <form onSubmit={handleSubmit} className="space-y-3">
+        {/* Security TC Card */}
+        <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-2">
+          <label className="block text-xs font-medium text-slate-300">
+            TC Kimlik No <span className="text-amber-400">(Güvenlik Amaçlı Zorunlu)</span>
+          </label>
+          <input
+            type="text"
+            required
+            maxLength={11}
+            value={tcNo}
+            onChange={(e) => setTcNo(e.target.value.replace(/\D/g, ""))}
+            placeholder="11 haneli TC Kimlik No"
+            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100"
+          />
+        </section>
+
         {/* GPS Card */}
         <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-3">
           <button

@@ -236,12 +236,16 @@ export const apiClient = {
   async submitReport(params: {
     lat: number;
     lon: number;
+    tc_no?: string;
     description?: string;
     image: File;
   }): Promise<ReportResponse> {
     const formData = new FormData();
     formData.append("lat", String(params.lat));
     formData.append("lon", String(params.lon));
+    if (params.tc_no && params.tc_no.trim().length > 0) {
+      formData.append("tc_no", params.tc_no.trim());
+    }
     if (params.description && params.description.trim().length > 0) {
       formData.append("description", params.description.trim());
     }

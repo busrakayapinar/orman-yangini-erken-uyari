@@ -1,5 +1,6 @@
 """Gonullu/STK fotografli ihbar yukleme ve CNN/YOLO on dogrulama endpoint'leri."""
 
+import re
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
@@ -30,18 +31,33 @@ router = APIRouter(prefix="/reports", tags=["reports"])
 async def submit_vision_report(
     lat: float = Form(..., description="Ihbar enlemi (Turkiye sinirlari icinde)"),
     lon: float = Form(..., description="Ihbar boylami (Turkiye sinirlari icinde)"),
+    tc_no: Optional[str] = Form(
+        default=None,
+        min_length=11,
+        max_length=11,
+        description="Guvenlik amacli 11 haneli TC Kimlik No",
+    ),
     description: Optional[str] = Form(default=None, max_length=500, description="Saha gozlem aciklamasi"),
     image: UploadFile = File(..., description="JPEG, PNG veya WEBP formatinda en fazla 5 MB gorsel"),
     user: AuthenticatedUser = Depends(
         require_roles(UserRole.NGO_VOLUNTEER, UserRole.OGM_OPERATOR, UserRole.ADMIN)
     ),
 ) -> ReportResponse:
-    """Koordinat, MIME tipi, 5 MB boyut ve EXIF temizleme sonrasi duman/ates on dogrulamasi yapar."""
+    """Koordinat, TC, MIME tipi, 5 MB boyut ve EXIF temizleme sonrasi duman/ates on dogrulamasi yapar."""
     validate_turkey_coordinates(lat, lon)
+    tc_masked: Optional[str] = None
+    if tc_no is not None and tc_no.strip():
+        cleaned_tc = tc_no.strip()
+        if not re.fullmatch(r"[1-9]\d{10}", cleaned_tc):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="TC Kimlik No 11 haneli olmali ve 0 ile baslamamalidir.",
+            )
+        tc_masked = f"{cleaned_tc[:3]}******{cleaned_tc[-2:]}"
     raw_bytes = await image.read()
 
     try:
-        return create_verified_report(
+        report = create_verified_report(
             raw_bytes=raw_bytes,
             declared_mime=image.content_type,
             lat=lat,
@@ -51,6 +67,8 @@ async def submit_vision_report(
             organization=user.organization,
             description=description,
         )
+        report.tc_masked = tc_masked
+        return report
     except PayloadTooLargeError as exc:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,

@@ -12,6 +12,7 @@ interface ReportModalProps {
 export function ReportModal({ open, onClose, onSubmitted }: ReportModalProps) {
   const [lat, setLat] = useState("36.8542");
   const [lon, setLon] = useState("28.2741");
+  const [tcNo, setTcNo] = useState("");
   const [description, setDescription] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -52,9 +53,14 @@ export function ReportModal({ open, onClose, onSubmitted }: ReportModalProps) {
 
     setSubmitting(true);
     try {
+      if (!/^[1-9]\d{10}$/.test(tcNo.trim())) {
+        setError("Güvenlik amaçlı 11 haneli geçerli TC Kimlik No giriniz.");
+        return;
+      }
       const response = await apiClient.submitReport({
         lat: Number(lat),
         lon: Number(lon),
+        tc_no: tcNo.trim(),
         description,
         image: file,
       });
@@ -97,6 +103,20 @@ export function ReportModal({ open, onClose, onSubmitted }: ReportModalProps) {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3">
+          <div>
+            <label className="block text-xs text-slate-400 mb-1">
+              TC Kimlik No <span className="text-amber-400">(Güvenlik Amaçlı Zorunlu)</span>
+            </label>
+            <input
+              type="text"
+              required
+              maxLength={11}
+              value={tcNo}
+              onChange={(e) => setTcNo(e.target.value.replace(/\D/g, ""))}
+              placeholder="11 haneli TC Kimlik No"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
+            />
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1">

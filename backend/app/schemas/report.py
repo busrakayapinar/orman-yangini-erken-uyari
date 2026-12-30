@@ -54,6 +54,7 @@ class ReportResponse(BaseModel):
     reporter_id: str = Field(..., description="Ihbari gonderen kullanici kimligi")
     reporter_role: str = Field(..., description="Ihbari gonderen kullanici rolu")
     organization: Optional[str] = Field(default=None, description="Kurum veya STK adi")
+    tc_masked: Optional[str] = Field(default=None, description="Guvenlik amacli maskelenmis TC Kimlik No")
     lat: float = Field(..., description="Enlem (WGS84)")
     lon: float = Field(..., description="Boylam (WGS84)")
     description: Optional[str] = Field(default=None, description="Saha gozlem notu")
